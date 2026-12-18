@@ -1,9 +1,7 @@
-.idea/
-.vscode/
+.idea
 node_modules/
 test-results/
 playwright-report/
-audit/
 *.zip
 .DS_Store
 Thumbs.db

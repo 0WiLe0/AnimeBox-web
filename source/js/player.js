@@ -1,436 +1,602 @@
-// Плеер AnimeBox: Video.js + собственные контролы и панель серий/настроек.
-// Источник: HLS с сервера (source/server/anime/<тайтл>/<озвучка>/<серия>/<качество>/output.m3u8).
-// Пока сервера нет, при ошибке загрузки включается демо-ролик.
-
-const DEMO_SOURCE = { src: 'source/video/op_kinok1.mp4', type: 'video/mp4' };
-const FRAMES = ['f6', 'f14', 'f22', 'f31', 'f40', 'f49', 'f58', 'f67', 'f76', 'f85'];
-
+// Инициализация видеоплеера
 const player = videojs('my-video', {
     autoplay: false,
-    preload: 'metadata',
-    fluid: true,
-    controls: false,
-    playsinline: true
+    preload: 'auto',
+    fluid: true
 });
 
-const $ = selector => document.querySelector(selector);
-const $$ = selector => [...document.querySelectorAll(selector)];
+// Извлечение названия аниме из HTML
+const titleElement = document.querySelector('.title_main');
+const animeName = titleElement ? titleElement.getAttribute('data-nametitle') : 'default_anime_name';
 
-const animeName = AB.anime;
-const EPISODE_COUNT = $$('.ep-num').length;
+// Форматирование названия для использования в пути (если необходимо)
+const formattedAnimeName = animeName.toLowerCase().replace(/ /g, '_');
 
-const ui = {
-    play: $('#playerPlay'),
-    pause: $('#playerStop'),
-    box: $('.player_box'),
-    status: $('.player_status'),
-    seek: $('.progress-container_player'),
-    seekBar: $('.progress-bar_player'),
-    time: $('.time_player'),
-    volumeBtn: $('#volumeBtn'),
-    volumeSlider: $('.volume-slider'),
-    volumeFill: $('.volume-fill'),
-    volumeThumb: $('.volume-thumb'),
-    qualityBtn: $('#qualityBtn'),
-    qualityMenu: $('.quality-menu'),
-    autoplay: $('#autoplaySwitch'),
-    search: $('#searchSeriesInput'),
-    nowEpisode: $('#nowEpisode'),
-    nowVoice: $('#nowVoice')
+// Константы для часто используемых селекторов
+const SELECTORS = {
+    EPISODE: '.episode',
+    QUALITY: '.quality',
+    VOICE: '.voice',
+    QUALITY_MENU: '.quality-menu',
+    PLAYER_PLAY: '#playerPlay',
+    PLAYER_STOP: '#playerStop',
+    PROGRESS_CONTAINER: '.progress-container_player',
+    PROGRESS_BAR: '.progress-bar_player',
+    VOLUME_CONTAINER: '.volue_adj',
+    VOLUME_SLIDER: '.volume-slider',
+    VOLUME_FILL: '.volume-fill',
+    VOLUME_THUMB: '.volume-thumb',
+    PLAYER_BOX: '.player_box',
+    PLAYER_BLOCK: '.player_block',
+    CUSTOM_CONTROLS: '.custom-controls',
+    VIDEO_CONTAINER: '#my-video'
 };
 
-// Серия из адреса (?ep=N), иначе последняя просмотренная, иначе первая
-const requested = parseInt(new URLSearchParams(location.search).get('ep'), 10);
-const last = AB.last();
-let currentEpisode = requested >= 1 && requested <= EPISODE_COUNT ? requested : (last ? last.ep : 1);
-let currentQuality = '1080';
-let currentVoice = $('[data-voice][aria-pressed="true"]')?.dataset.voice || 'Anilibria';
+let currentEpisode = 1; // Текущая серия
+let currentQuality = '1080'; // Текущее качество
+let currentVoice = 'AmiDub'; // Текущая озвучка
 let volumeLevel = 0.5;
-let usingDemo = false;
-let isAutoplayEnabled = AB.read('autoplayEnabled', false) === true;
 
-function formatTime(sec) {
-    if (!isFinite(sec)) sec = 0;
-    return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
-}
+// Функция для установки источника видео
+function setVideoSource() {
+    if (isNaN(currentEpisode)) {
+        console.error("Invalid currentEpisode value:", currentEpisode);
+        currentEpisode = 1;
+    }
 
-function showStatus(html, { sticky = false } = {}) {
-    ui.status.innerHTML = html;
-    ui.status.hidden = !html;
-    clearTimeout(showStatus.timer);
-    if (html && !sticky) showStatus.timer = setTimeout(() => { ui.status.hidden = true; }, 5000);
-}
+    console.log(`Current Episode: ${currentEpisode}, Current Quality: ${currentQuality}, Current Voice: ${currentVoice}`);
+    const currentTime = player.currentTime();
+    const isPaused = player.paused();
 
-function syncPlayButtons() {
-    const paused = player.paused();
-    ui.play.hidden = !paused;
-    ui.pause.hidden = paused;
-}
+    // Формирование пути к видео с использованием отформатированного названия аниме
+    const videoPath = `source/server/anime/${formattedAnimeName}/${currentVoice}/${currentEpisode}/${currentQuality}/output.m3u8`;
+    console.log(`Video Path: ${videoPath}`);
 
-// ---------- Источник ----------
-
-function setVideoSource({ keepTime = false, startAt = 0 } = {}) {
-    const time = keepTime ? player.currentTime() : startAt;
-    const wasPlaying = !player.paused();
-
-    usingDemo = false;
     player.src({
-        src: `source/server/anime/${animeName}/${currentVoice}/${currentEpisode}/${currentQuality}/output.m3u8`,
+        src: videoPath,
         type: 'application/x-mpegURL'
     });
+
     player.one('loadedmetadata', () => {
-        if (time) player.currentTime(time);
-        if (wasPlaying) player.play();
+        if (currentEpisode !== player.currentEpisode) {
+            player.currentTime(0); // Сбрасываем время на 0, если это новая серия
+        } else {
+            player.currentTime(currentTime); // Иначе восстанавливаем время
+        }
+
+        // Обновляем состояние кнопок после загрузки метаданных
+        const playBtn = document.querySelector(SELECTORS.PLAYER_PLAY);
+        const stopBtn = document.querySelector(SELECTORS.PLAYER_STOP);
+
+        if (player.paused()) {
+            playBtn.style.display = 'block';
+            stopBtn.style.display = 'none';
+        } else {
+            playBtn.style.display = 'none';
+            stopBtn.style.display = 'block';
+        }
     });
+
+    player.currentEpisode = currentEpisode; // Сохраняем текущую серию
 }
 
-// Нет HLS на сервере → демо-ролик и понятное сообщение вместо технической ошибки
-player.on('error', () => {
-    if (usingDemo) {
-        showStatus('Не удалось загрузить видео. Проверьте соединение и попробуйте ещё раз.', { sticky: true });
-        return;
+// Проверяем, включено ли автовоспроизведение в localStorage
+let isAutoplayEnabled = localStorage.getItem('autoplayEnabled') === 'true';
+
+// Обновляем состояние кнопки автовоспроизведения
+const autoplayButton = document.querySelector('.setting');
+if (autoplayButton) {
+    if (isAutoplayEnabled) {
+        autoplayButton.classList.add('setting_active');
+    } else {
+        autoplayButton.classList.remove('setting_active');
     }
-    usingDemo = true;
-    player.error(null);
-    player.src(DEMO_SOURCE);
-    if (!ui.status.hidden && ui.status.querySelector('[data-resume]')) return; // не перекрываем «Продолжить с …»
-    showStatus(`Демо-режим: серия ${currentEpisode} ещё не загружена на сервер, показан пример.`);
+}
+
+// Функция для переключения автовоспроизведения
+function toggleAutoplay() {
+    isAutoplayEnabled = !isAutoplayEnabled;
+    localStorage.setItem('autoplayEnabled', isAutoplayEnabled);
+
+    const autoplayButton = document.querySelector('.setting');
+    if (autoplayButton) {
+        autoplayButton.classList.toggle('setting_active', isAutoplayEnabled);
+    }
+}
+
+// Добавляем обработчик для кнопки автовоспроизведения
+document.querySelector('.setting').addEventListener('click', toggleAutoplay);
+
+function playNextEpisode() {
+    const nextEpisode = currentEpisode + 1;
+    const nextEpisodeElement = document.querySelector(`${SELECTORS.EPISODE}[data-episode="${nextEpisode}"]`);
+
+    if (nextEpisodeElement) {
+        changeEpisode(nextEpisode);
+        player.play(); // Автоматически запускаем воспроизведение следующей серии
+    } else {
+        console.log("Это последняя серия.");
+        // Можно добавить уведомление пользователю, что это последняя серия
+    }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    // Проверяем состояние автовоспроизведения в localStorage
+    isAutoplayEnabled = localStorage.getItem('autoplayEnabled') === 'true';
+
+    // Обновляем состояние кнопки автовоспроизведения
+    const autoplayButton = document.querySelector('.setting');
+    if (autoplayButton) {
+        autoplayButton.classList.toggle('setting_active', isAutoplayEnabled);
+    }
 });
 
-player.on('waiting', () => ui.box.classList.add('is-loading'));
-['playing', 'canplay', 'error'].forEach(e => player.on(e, () => ui.box.classList.remove('is-loading')));
+// Функция для смены серии
+function changeEpisode(episode) {
+    currentEpisode = parseInt(episode, 10);
+    if (isNaN(currentEpisode)) {
+        console.error("Invalid episode value:", episode);
+        return;
+    }
 
-// ---------- Серии ----------
+    // Сбрасываем время воспроизведения на 0 перед загрузкой нового источника
+    player.currentTime(0);
 
-function renderEpisode() {
-    ui.nowEpisode.textContent = currentEpisode;
-    ui.nowVoice.textContent = currentVoice;
-    document.title = `Серия ${currentEpisode} — Клинок, рассекающий демонов — AnimeBox`;
-    history.replaceState(null, '', `?ep=${currentEpisode}`);
+    setVideoSource();
 
-    $$('.ep-num').forEach(btn => {
-        const active = Number(btn.dataset.episode) === currentEpisode;
-        btn.classList.toggle('is-current', active);
-        if (active) btn.setAttribute('aria-current', 'true'); else btn.removeAttribute('aria-current');
-    });
-    const current = $('.ep-num.is-current');
-    if (current) current.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const episodeElement = document.querySelector(`${SELECTORS.EPISODE}[data-episode="${episode}"]`);
+    if (episodeElement) {
+        document.querySelectorAll(SELECTORS.EPISODE).forEach(e => e.classList.remove("episode_active"));
+        episodeElement.classList.add("episode_active");
+    } else {
+        console.error("Episode element not found for episode:", episode);
+    }
 
-    $('#prevEp').disabled = currentEpisode <= 1;
-    $('#nextEp').disabled = currentEpisode >= EPISODE_COUNT;
+    // Обновляем состояние кнопок
+    const playBtn = document.querySelector(SELECTORS.PLAYER_PLAY);
+    const stopBtn = document.querySelector(SELECTORS.PLAYER_STOP);
 
-    // Карточка «Дальше»
-    const next = currentEpisode + 1;
-    const card = $('#nextCard');
-    card.hidden = next > EPISODE_COUNT;
-    card.href = `player.html?ep=${next}`;
-    card.dataset.episode = next;
-    $('#nextTitle').textContent = `Серия ${next}`;
-    $('#nextThumb').src = `source/img/frames/${FRAMES[(next - 1) % FRAMES.length]}.jpg`;
+    if (player.paused()) {
+        playBtn.style.display = 'block';
+        stopBtn.style.display = 'none';
+    } else {
+        playBtn.style.display = 'none';
+        stopBtn.style.display = 'block';
+    }
 }
 
-function changeEpisode(episode, opts = {}) {
-    const next = parseInt(episode, 10);
-    if (isNaN(next) || next < 1 || next > EPISODE_COUNT) return;
-    currentEpisode = next;
-    AB.setLast(currentEpisode, opts.startAt || 0);
-    renderEpisode();
-    setVideoSource(opts);
-}
-
-function setPressed(attr, value) {
-    $$(`[data-${attr}]`).forEach(btn => {
-        const active = btn.dataset[attr] === value;
-        if (btn.getAttribute('role') === 'menuitemradio') btn.setAttribute('aria-checked', String(active));
-        else btn.setAttribute('aria-pressed', String(active));
-        btn.classList.toggle('quality-active', attr === 'quality' && active);
-    });
-}
-
+// Функция для смены качества
 function changeQuality(quality) {
     currentQuality = quality;
-    setPressed('quality', quality);
-    setVideoSource({ keepTime: true });
-    toggleQualityMenu(false);
+    setVideoSource();
+
+    document.querySelectorAll(SELECTORS.QUALITY).forEach(q => q.classList.remove("quality-active"));
+    const qualityElement = document.querySelector(`${SELECTORS.QUALITY}[data-quality="${quality}"]`);
+    if (qualityElement) {
+        qualityElement.classList.add("quality-active");
+    } else {
+        console.error("Quality element not found for quality:", quality);
+    }
+
+    const qualityMenu = document.querySelector(SELECTORS.QUALITY_MENU);
+    if (qualityMenu) {
+        qualityMenu.style.display = "none";
+    } else {
+        console.error("Quality menu not found");
+    }
 }
 
+// Функция для смены озвучки
 function changeVoice(voice) {
     currentVoice = voice;
-    setPressed('voice', voice);
-    ui.nowVoice.textContent = voice;
-    setVideoSource({ keepTime: true });
+    setVideoSource();
+
+    document.querySelectorAll(SELECTORS.VOICE).forEach(v => v.classList.remove("voice_active"));
+    const voiceElement = document.querySelector(`${SELECTORS.VOICE}[data-voice="${voice}"]`);
+    if (voiceElement) {
+        voiceElement.classList.add("voice_active");
+    } else {
+        console.error("Voice element not found for voice:", voice);
+    }
+
+    // Обновляем состояние кнопок
+    const playBtn = document.querySelector(SELECTORS.PLAYER_PLAY);
+    const stopBtn = document.querySelector(SELECTORS.PLAYER_STOP);
+
+    if (player.paused()) {
+        playBtn.style.display = 'block';
+        stopBtn.style.display = 'none';
+    } else {
+        playBtn.style.display = 'none';
+        stopBtn.style.display = 'block';
+    }
 }
 
-// Делегирование: один обработчик на все кнопки серий/качества/озвучки
-document.addEventListener('click', event => {
-    const nextCard = event.target.closest('#nextCard');
-    if (nextCard) {
-        event.preventDefault();
-        changeEpisode(nextCard.dataset.episode);
-        player.one('loadedmetadata', () => player.play());
-        return;
-    }
-    const episodeBtn = event.target.closest('[data-episode]');
-    if (episodeBtn) return changeEpisode(episodeBtn.dataset.episode);
-    const qualityBtn = event.target.closest('[data-quality]');
-    if (qualityBtn) return changeQuality(qualityBtn.dataset.quality);
-    const voiceBtn = event.target.closest('[data-voice]');
-    if (voiceBtn) return changeVoice(voiceBtn.dataset.voice);
-    const resume = event.target.closest('[data-resume]');
-    if (resume) {
-        player.currentTime(Number(resume.dataset.resume));
-        player.play();
-        ui.status.hidden = true;
-    }
+// Обработчики для кнопок серий, качества и озвучки
+document.querySelectorAll(SELECTORS.EPISODE).forEach(episodeBtn => {
+    episodeBtn.addEventListener("click", event => {
+        const episode = event.target.dataset.episode;
+        if (episode) changeEpisode(episode);
+    });
 });
 
-$('#prevEp').addEventListener('click', () => changeEpisode(currentEpisode - 1));
-$('#nextEp').addEventListener('click', () => changeEpisode(currentEpisode + 1));
+document.querySelectorAll(SELECTORS.QUALITY).forEach(qualityBtn => {
+    qualityBtn.addEventListener("click", event => {
+        const quality = event.target.dataset.quality;
+        if (quality) changeQuality(quality);
+    });
+});
 
-// ---------- Воспроизведение ----------
+document.querySelectorAll(SELECTORS.VOICE).forEach(voiceBtn => {
+    voiceBtn.addEventListener("click", event => {
+        const voice = event.target.dataset.voice;
+        if (voice) changeVoice(voice);
+    });
+});
 
+// Устанавливаем начальный источник видео
+setVideoSource();
+
+// Функция для переключения воспроизведения
 function togglePlay() {
-    if (player.paused()) player.play(); else player.pause();
+    const playBtn = document.querySelector(SELECTORS.PLAYER_PLAY);
+    const stopBtn = document.querySelector(SELECTORS.PLAYER_STOP);
+
+    if (player.paused()) {
+        player.play();
+        playBtn.style.display = 'none';
+        stopBtn.style.display = 'block';
+    } else {
+        player.pause();
+        playBtn.style.display = 'block';
+        stopBtn.style.display = 'none';
+    }
 }
 
-ui.play.addEventListener('click', togglePlay);
-ui.pause.addEventListener('click', togglePlay);
-player.on('play', syncPlayButtons);
-player.on('pause', syncPlayButtons);
-player.on('click', togglePlay);
+// Получаем элемент видео
+const videoElement = document.querySelector(SELECTORS.VIDEO_CONTAINER);
+
+// Добавляем обработчик события click
+videoElement.addEventListener('click', () => {
+    togglePlay();
+});
 
 player.on('ended', () => {
-    syncPlayButtons();
-    AB.markWatched(currentEpisode);
-    renderProgress();
-    if (isAutoplayEnabled && currentEpisode < EPISODE_COUNT) {
-        changeEpisode(currentEpisode + 1);
-        player.one('loadedmetadata', () => player.play());
+    const playBtn = document.querySelector(SELECTORS.PLAYER_PLAY);
+    const stopBtn = document.querySelector(SELECTORS.PLAYER_STOP);
+
+    if (playBtn && stopBtn) {
+        playBtn.style.display = 'block';
+        stopBtn.style.display = 'none';
+    }
+
+    // Проверяем, включено ли автовоспроизведение
+    if (isAutoplayEnabled) {
+        playNextEpisode();
     }
 });
 
-// ---------- Перемотка (мышь, палец, клавиатура) ----------
+// Обработчики для прогресс-бара
+const progressContainer = document.querySelector(SELECTORS.PROGRESS_CONTAINER);
+const progressBar = document.querySelector(SELECTORS.PROGRESS_BAR);
+let isDragging = false;
 
-function seekTo(clientX) {
-    const rect = ui.seek.getBoundingClientRect();
-    const percent = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    if (isFinite(player.duration())) player.currentTime(percent * player.duration());
+function seek(event) {
+    const rect = progressContainer.getBoundingClientRect();
+    const percent = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    player.currentTime(percent * player.duration());
 }
 
-ui.seek.addEventListener('pointerdown', event => {
-    ui.seek.setPointerCapture(event.pointerId);
-    seekTo(event.clientX);
-});
-ui.seek.addEventListener('pointermove', event => {
-    if (ui.seek.hasPointerCapture(event.pointerId)) seekTo(event.clientX);
-});
-ui.seek.addEventListener('keydown', event => {
-    const step = { ArrowLeft: -5, ArrowRight: 5, PageDown: -30, PageUp: 30 }[event.key];
-    if (step) {
-        event.preventDefault();
-        event.stopPropagation();
-        player.currentTime(player.currentTime() + step);
-    }
-});
+progressContainer.addEventListener('mousedown', event => { isDragging = true; seek(event); });
+document.addEventListener('mousemove', event => { if (isDragging) seek(event); });
+document.addEventListener('mouseup', () => { isDragging = false; });
 
-let lastSaved = 0;
 player.on('timeupdate', () => {
-    const duration = player.duration();
-    const current = player.currentTime();
-    const percent = duration ? (current / duration) * 100 : 0;
-    ui.seekBar.style.width = percent + '%';
-    ui.seek.setAttribute('aria-valuenow', Math.round(percent));
-    ui.seek.setAttribute('aria-valuetext', `${formatTime(current)} из ${formatTime(duration)}`);
-    ui.time.textContent = `${formatTime(current)} / ${formatTime(duration)}`;
-
-    // Место остановки — раз в 5 секунд
-    if (Math.abs(current - lastSaved) > 5) {
-        lastSaved = current;
-        AB.setLast(currentEpisode, current);
-    }
-    // Серия считается просмотренной после 25 %
-    if (duration && current >= duration * 0.25 && !AB.watched().includes(currentEpisode)) {
-        AB.markWatched(currentEpisode);
-        renderProgress();
-    }
+    progressBar.style.width = (player.currentTime() / player.duration()) * 100 + '%';
 });
 
-// ---------- Громкость ----------
+// Обработчики для управления громкостью
+document.addEventListener("DOMContentLoaded", () => {
+    const volumeContainer = document.querySelector(SELECTORS.VOLUME_CONTAINER);
+    const volumeSlider = document.querySelector(SELECTORS.VOLUME_SLIDER);
+    const thumb = document.querySelector(SELECTORS.VOLUME_THUMB);
+    let isDragging = false;
+
+    volumeSlider.addEventListener("click", event => {
+        updateVolume((volumeSlider.getBoundingClientRect().bottom - event.clientY) / volumeSlider.clientHeight);
+    });
+
+    thumb.addEventListener("mousedown", event => { isDragging = true; event.preventDefault(); });
+    document.addEventListener("mousemove", event => { if (isDragging) updateVolume((volumeSlider.getBoundingClientRect().bottom - event.clientY) / volumeSlider.clientHeight); });
+    document.addEventListener("mouseup", () => { isDragging = false; });
+
+    volumeContainer.addEventListener("wheel", event => {
+        event.preventDefault();
+        updateVolume(volumeLevel + (event.deltaY > 0 ? -0.05 : 0.05));
+    });
+
+    volumeContainer.addEventListener("mouseenter", () => { volumeSlider.style.display = "block"; });
+    volumeContainer.addEventListener("mouseleave", event => {
+        if (!volumeSlider.contains(event.relatedTarget)) volumeSlider.style.display = "none";
+    });
+});
+
+// Функция для переключения меню качества
+function toggleQualityMenu() {
+    const menu = document.querySelector(SELECTORS.QUALITY_MENU);
+    if (menu) menu.style.display = menu.style.display === "block" ? "none" : "block";
+}
+
+// Функция для переключения полноэкранного режима
+function toggleFullScreen() {
+    const playerBox = document.querySelector(SELECTORS.PLAYER_BOX);
+    if (!document.fullscreenElement) {
+        playerBox.requestFullscreen();
+    } else {
+        document.exitFullscreen();
+    }
+}
+
+document.addEventListener("fullscreenchange", () => {
+    const playerBox = document.querySelector(SELECTORS.PLAYER_BOX);
+    const video = document.querySelector(`${SELECTORS.PLAYER_BOX} video`);
+
+    if (document.fullscreenElement === playerBox) {
+        video.style.width = "100vw";
+        video.style.height = "100vh";
+        video.style.objectFit = "cover";
+    } else {
+        video.style.width = "";
+        video.style.height = "";
+        video.style.objectFit = "";
+    }
+});
 
 function updateVolume(level) {
-    volumeLevel = Math.max(0, Math.min(1, level));
-    ui.volumeFill.style.height = ui.volumeThumb.style.bottom = `${volumeLevel * 100}%`;
-    ui.volumeSlider.setAttribute('aria-valuenow', Math.round(volumeLevel * 100));
-    player.volume(volumeLevel);
-    player.muted(volumeLevel === 0);
-}
+    volumeLevel = Math.max(0, Math.min(1, level)); // Ограничиваем уровень громкости от 0 до 1
+    const fill = document.querySelector(SELECTORS.VOLUME_FILL);
+    const thumb = document.querySelector(SELECTORS.VOLUME_THUMB);
 
-function toggleVolumeSlider(force) {
-    const open = typeof force === 'boolean' ? force : ui.volumeSlider.hidden;
-    ui.volumeSlider.hidden = !open;
-    ui.volumeBtn.setAttribute('aria-expanded', String(open));
-}
-
-function volumeFromPointer(event) {
-    const rect = ui.volumeSlider.getBoundingClientRect();
-    updateVolume((rect.bottom - event.clientY) / rect.height);
-}
-
-ui.volumeBtn.addEventListener('click', () => toggleVolumeSlider());
-ui.volumeSlider.addEventListener('pointerdown', event => {
-    ui.volumeSlider.setPointerCapture(event.pointerId);
-    volumeFromPointer(event);
-});
-ui.volumeSlider.addEventListener('pointermove', event => {
-    if (ui.volumeSlider.hasPointerCapture(event.pointerId)) volumeFromPointer(event);
-});
-ui.volumeSlider.addEventListener('keydown', event => {
-    const step = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05 }[event.key];
-    if (step) {
-        event.preventDefault();
-        event.stopPropagation();
-        updateVolume(volumeLevel + step);
+    if (fill && thumb) {
+        fill.style.height = thumb.style.bottom = `${volumeLevel * 100}%`;
+        player.volume(volumeLevel); // Устанавливаем громкость для плеера
     }
-});
-$('.volue_adj').addEventListener('wheel', event => {
-    event.preventDefault();
-    updateVolume(volumeLevel + (event.deltaY > 0 ? -0.05 : 0.05));
-}, { passive: false });
-
-if (window.matchMedia('(hover: hover)').matches) {
-    $('.volue_adj').addEventListener('mouseenter', () => toggleVolumeSlider(true));
-    $('.volue_adj').addEventListener('mouseleave', () => toggleVolumeSlider(false));
 }
 
-// ---------- Меню качества в плеере ----------
+// Флаг для отслеживания состояния клавиши пробела
+let isSpaceKeyPressed = false;
 
-function toggleQualityMenu(force) {
-    const open = typeof force === 'boolean' ? force : ui.qualityMenu.hidden;
-    ui.qualityMenu.hidden = !open;
-    ui.qualityBtn.setAttribute('aria-expanded', String(open));
-    if (open) ui.qualityMenu.querySelector('[aria-checked="true"]')?.focus();
-}
-
-ui.qualityBtn.addEventListener('click', () => toggleQualityMenu());
-
-document.addEventListener('pointerdown', event => {
-    if (!event.target.closest('.quality_wrap')) toggleQualityMenu(false);
-    if (!event.target.closest('.volue_adj')) toggleVolumeSlider(false);
-});
-
-// ---------- Полноэкранный режим и PiP ----------
-
-function toggleFullScreen() {
-    if (document.fullscreenElement) return document.exitFullscreen();
-    if (ui.box.requestFullscreen) return ui.box.requestFullscreen();
-    const video = ui.box.querySelector('video');
-    if (video && video.webkitEnterFullscreen) video.webkitEnterFullscreen(); // iOS Safari
-}
-
-$('#fullscreenBtn').addEventListener('click', toggleFullScreen);
-document.addEventListener('fullscreenchange', () => {
-    ui.box.classList.toggle('is-fullscreen', document.fullscreenElement === ui.box);
-});
-
-const pipBtn = $('#pipBtn');
-if (!document.pictureInPictureEnabled) {
-    pipBtn.hidden = true;
-} else {
-    pipBtn.addEventListener('click', () => {
-        const video = ui.box.querySelector('video');
-        if (document.pictureInPictureElement) return document.exitPictureInPicture();
-        if (video.readyState < 2) return showStatus('Видео ещё загружается…');
-        video.requestPictureInPicture().catch(() => showStatus('Не удалось включить «картинку в картинке».'));
-    });
-}
-
-// ---------- Горячие клавиши ----------
-
-document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-        toggleQualityMenu(false);
-        toggleVolumeSlider(false);
-        return;
-    }
-    if (event.target.closest('input, textarea, select, button, a, [role="slider"], dialog')) return;
+// Обработчики для горячих клавиш
+document.addEventListener("keydown", event => {
+    if (["INPUT", "TEXTAREA"].includes(event.target.tagName)) return;
 
     const keyActions = {
-        Space: togglePlay,
-        KeyK: togglePlay,
-        ArrowLeft: () => player.currentTime(player.currentTime() - 5),
-        ArrowRight: () => player.currentTime(player.currentTime() + 5),
-        ArrowUp: () => updateVolume(volumeLevel + 0.05),
-        ArrowDown: () => updateVolume(volumeLevel - 0.05),
-        KeyF: toggleFullScreen,
-        KeyM: () => player.muted(!player.muted()),
-        KeyN: () => changeEpisode(currentEpisode + 1)
+        "Space": () => {
+            if (!isSpaceKeyPressed) { // Проверяем, не нажат ли уже пробел
+                togglePlay();
+                isSpaceKeyPressed = true; // Устанавливаем флаг, что пробел нажат
+            }
+        },
+        "ArrowLeft": () => player.currentTime(player.currentTime() - 5),
+        "ArrowRight": () => player.currentTime(player.currentTime() + 5),
+        "ArrowUp": () => updateVolume(volumeLevel + 0.05),
+        "ArrowDown": () => updateVolume(volumeLevel - 0.05),
+        "KeyF": () => toggleFullScreen(),
+        "KeyM": () => player.muted(!player.muted())
     };
 
-    if (keyActions[event.code] && !event.repeat) {
+    if (keyActions[event.code]) {
         event.preventDefault();
         keyActions[event.code]();
     }
 });
 
-// ---------- Автоскрытие контролов (только над плеером) ----------
-
-let hideTimer;
-function showControls() {
-    ui.box.classList.remove('controls-hidden');
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => {
-        if (!player.paused() && !ui.box.contains(document.activeElement)) ui.box.classList.add('controls-hidden');
-    }, 3000);
-}
-['pointermove', 'pointerdown', 'focusin'].forEach(e => ui.box.addEventListener(e, showControls));
-player.on('pause', showControls);
-player.on('play', showControls);
-
-// ---------- Автовоспроизведение ----------
-
-function renderAutoplay() {
-    ui.autoplay.setAttribute('aria-checked', String(isAutoplayEnabled));
-}
-ui.autoplay.addEventListener('click', () => {
-    isAutoplayEnabled = !isAutoplayEnabled;
-    AB.write('autoplayEnabled', isAutoplayEnabled);
-    renderAutoplay();
-});
-
-// ---------- Переход к серии по номеру ----------
-
-$('#searchSeriesForm').addEventListener('submit', event => {
-    event.preventDefault();
-    const n = parseInt(ui.search.value, 10);
-    if (n >= 1 && n <= EPISODE_COUNT) {
-        changeEpisode(n);
-        ui.search.value = '';
-    } else if (window.showToast) {
-        window.showToast(`Серии с номером «${ui.search.value}» нет`);
+// Сбрасываем флаг, когда клавиша пробела отпущена
+document.addEventListener("keyup", event => {
+    if (event.code === "Space") {
+        isSpaceKeyPressed = false; // Сбрасываем флаг
     }
 });
 
-// ---------- Прогресс сезона ----------
+// Функция для переключения Picture-in-Picture
+function togglePiP() {
+    const video = document.querySelector('video');
 
-function renderProgress() {
-    const watched = AB.watched();
-    $$('.ep-num').forEach(btn => btn.classList.toggle('is-watched', watched.includes(Number(btn.dataset.episode))));
-    $('#seasonProgress').style.width = `${(watched.length / EPISODE_COUNT) * 100}%`;
-    $('.ctl .progress').setAttribute('aria-valuenow', watched.length);
-    $('#seasonProgressText').textContent = `${watched.length} / ${EPISODE_COUNT}`;
+    if (!video) {
+        console.error("Видео не найдено!");
+        return;
+    }
+
+    if (!document.pictureInPictureEnabled) {
+        console.error("Ваш браузер не поддерживает Picture-in-Picture.");
+        return;
+    }
+
+    if (video.readyState < 2) {
+        console.error("Видео ещё не загружено.");
+        return;
+    }
+
+    if (!document.pictureInPictureElement) {
+        video.requestPictureInPicture().catch(error => {
+            console.error("Ошибка включения PiP:", error);
+        });
+    } else {
+        document.exitPictureInPicture();
+    }
 }
 
-// ---------- Старт ----------
+// Управление видимостью курсора и контролов
+let timeout;
+const playerBlock = document.querySelector(SELECTORS.PLAYER_BLOCK);
+const customControls = document.querySelector(SELECTORS.CUSTOM_CONTROLS);
+const videoContainer = document.querySelector(SELECTORS.VIDEO_CONTAINER);
 
-updateVolume(volumeLevel);
-renderAutoplay();
-renderProgress();
-syncPlayButtons();
-renderEpisode();
-setVideoSource();
-AB.setLast(currentEpisode, last && last.ep === currentEpisode ? last.time : 0);
-
-// Предложить продолжить с места остановки
-if (last && last.ep === currentEpisode && last.time > 10) {
-    showStatus(`Вы остановились на ${formatTime(last.time)}. <button type="button" class="status_btn" data-resume="${last.time}">Продолжить</button>`, { sticky: true });
+function hideCursorAndControls() {
+    document.body.style.cursor = 'none';
+    customControls.style.opacity = '0';
+    customControls.style.visibility = 'hidden';
 }
+
+function showCursorAndControls() {
+    document.body.style.cursor = 'default';
+    customControls.style.opacity = '1';
+    customControls.style.visibility = 'visible';
+    resetTimer();
+}
+
+function resetTimer() {
+    clearTimeout(timeout);
+    timeout = setTimeout(hideCursorAndControls, 3000);
+}
+
+document.addEventListener('mousemove', showCursorAndControls);
+document.addEventListener('keydown', showCursorAndControls);
+document.addEventListener('click', showCursorAndControls);
+
+document.addEventListener('mouseleave', hideCursorAndControls);
+videoContainer.addEventListener('play', resetTimer);
+videoContainer.addEventListener('pause', showCursorAndControls);
+
+resetTimer();
+
+// Функция для поиска серии
+function searchEpisode() {
+    const searchInput = document.querySelector('.search_series_block input');
+    const episodeButtons = document.querySelectorAll('.episode');
+
+    searchInput.addEventListener('input', function() {
+        const searchValue = this.value.trim();
+
+        // Сбрасываем выделение всех серий
+        episodeButtons.forEach(button => {
+            button.classList.remove('episode_active');
+        });
+
+        // Если поле поиска не пустое, ищем серию
+        if (searchValue !== '') {
+            const foundEpisode = Array.from(episodeButtons).find(button => {
+                return button.textContent.trim() === searchValue;
+            });
+
+            // Если серия найдена, выделяем её
+            if (foundEpisode) {
+                foundEpisode.classList.add('episode_active');
+                foundEpisode.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        } else {
+            // Если поле поиска пустое, выделяем текущую серию
+            const currentEpisodeButton = document.querySelector(`.episode[data-episode="${currentEpisode}"]`);
+            if (currentEpisodeButton) {
+                currentEpisodeButton.classList.add('episode_active');
+                currentEpisodeButton.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }
+    });
+}
+
+// Вызываем функцию поиска при загрузке страницы
+document.addEventListener("DOMContentLoaded", () => {
+    searchEpisode();
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+    const episodeContainer = document.getElementById('episodeContainer');
+    const prevButton = document.getElementById('prevSeries');
+    const nextButton = document.getElementById('nextSeries');
+    const episodeBlock = document.getElementById('episodeBlock');
+    const episodeWidth = 45 + 10; // Ширина эпизода + margin-right
+    const visibleEpisodes = Math.floor(episodeBlock.offsetWidth / episodeWidth);
+    let scrollPosition = 0;
+
+    prevButton.addEventListener('click', function() {
+        scrollPosition = Math.max(scrollPosition - episodeWidth * visibleEpisodes, 0);
+        episodeContainer.style.transform = `translateX(-${scrollPosition}px)`;
+    });
+
+    nextButton.addEventListener('click', function() {
+        const maxScroll = episodeContainer.scrollWidth - episodeBlock.offsetWidth;
+        scrollPosition = Math.min(scrollPosition + episodeWidth * visibleEpisodes, maxScroll);
+        episodeContainer.style.transform = `translateX(-${scrollPosition}px)`;
+    });
+});
+
+
+// Функция для отправки данных на сервер
+function sendWatchedEpisodeToServer(episodeData) {
+    const url = 'https://ваш-сервер.com/api/watched-episodes'; // Замените на ваш URL
+    const options = {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(episodeData) // Отправляем данные в формате JSON
+    };
+
+    fetch(url, options)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error('Ошибка сети или сервера');
+            }
+            return response.json(); // Парсим JSON-ответ
+        })
+        .then(data => {
+            console.log('Данные успешно отправлены на сервер:', data);
+        })
+        .catch(error => {
+            console.error('Ошибка при отправке данных:', error);
+        });
+}
+
+// Функция для проверки, просмотрено ли 25% серии
+function checkIfEpisodeWatched() {
+    const duration = player.duration(); // Общая продолжительность видео
+    const currentTime = player.currentTime(); // Текущее время воспроизведения
+
+    // Проверяем, просмотрено ли 25% или более
+    if (currentTime >= duration * 0.01) {
+        // Формируем объект для записи
+        const episodeData = {
+            name: formattedAnimeName,
+            voice: currentVoice,
+            episode: currentEpisode
+        };
+
+        // Получаем массив завершенных серий из localStorage
+        let watchedEpisodes = JSON.parse(localStorage.getItem('watchedEpisodes')) || [];
+
+        // Проверяем, есть ли уже такая запись в массиве
+        const isAlreadyWatched = watchedEpisodes.some(episode =>
+            episode.name === episodeData.name &&
+            episode.voice === episodeData.voice &&
+            episode.episode === episodeData.episode
+        );
+
+        if (!isAlreadyWatched) {
+            // Добавляем запись в массив
+            watchedEpisodes.push(episodeData);
+
+            // Сохраняем обновленный массив в localStorage
+            localStorage.setItem('watchedEpisodes', JSON.stringify(watchedEpisodes));
+
+            // Отправляем данные на сервер
+            sendWatchedEpisodeToServer(episodeData);
+
+            // Показываем уведомление
+            alert(`Серия "${episodeData.name} ${episodeData.voice} ${episodeData.episode}" завершена на 25% и добавлена в список просмотренных!`);
+            console.log(`Серия "${episodeData.name} ${episodeData.voice} ${episodeData.episode}" завершена на 25% и добавлена в список просмотренных.`);
+        }
+
+        // Убираем обработчик, чтобы уведомление не показывалось повторно
+        player.off('timeupdate', checkIfEpisodeWatched);
+    }
+}
+
+// Добавляем обработчик события timeupdate
+player.on('timeupdate', checkIfEpisodeWatched);
+
+// При загрузке страницы восстанавливаем массив из localStorage
+document.addEventListener('DOMContentLoaded', () => {
+    const watchedEpisodes = JSON.parse(localStorage.getItem('watchedEpisodes')) || [];
+    console.log('Просмотренные серии:', watchedEpisodes);
+});
