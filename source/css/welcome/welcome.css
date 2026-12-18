@@ -1,0 +1,201 @@
+*{
+    padding: 0;
+    margin: 0;
+}
+
+*, *::before, *::after{
+    box-sizing: border-box;
+}
+
+body{
+    min-height: 100vh;
+    overflow-x: hidden;
+    background: #fff;
+}
+
+:focus-visible{
+    outline: 3px solid #212121;
+    outline-offset: 3px;
+}
+
+a{
+    text-decoration: none;
+}
+.version{
+    font-family: "Comfortaa", serif;
+    font-weight: 700;
+    font-size: 15px;
+    color: #212121;
+    position: fixed;
+    bottom: 13px;
+    right: 31px;
+}
+
+/* Главная приветствие */
+
+.welcome{
+    width: 100%;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+}
+
+.logo{
+    margin-left: 53px;
+    margin-bottom: 30px;
+}
+
+.logo img{
+    -webkit-user-drag: none
+}
+
+.start{
+    cursor: pointer;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-family: "Comfortaa", serif;
+    font-weight: 700;
+    font-size: 24px;
+    color: #f8f8f8;
+    border-radius: 10px;
+    width: 341px;
+    height: 65px;
+    background: #212121;
+    margin-bottom: 13px;
+    user-select: none;
+    border: #212121 solid 3px;
+    transition: .5s;
+}
+
+.start:hover{
+    color: #212121;
+    background-color: #f8f8f8;
+    border: #212121 solid 3px;
+    transition: .5s;
+}
+
+.label{
+    font-family: "Comfortaa", serif;
+    font-weight: 600;
+    font-size: 20px;
+    color: #000;
+}
+
+.main_circles{
+    position: absolute;
+    bottom: 10px;
+    width: 85px;
+    display: flex;
+    justify-content: space-between;
+    align-items: end;
+}
+.circles{
+    width: 20px;
+    height: 20px;
+    border-radius: 100%;
+    border: #212121 solid 3px;
+}
+
+.hero_one{
+    position: absolute;
+    bottom: -85px;
+    left: 54px;
+}
+
+.hero_two{
+    position: absolute;
+    bottom: -51px;
+    right: 157px;
+}
+
+/* ---------- Адаптив ---------- */
+
+.welcome{
+    position: relative;
+    z-index: 2;
+    min-height: 100vh;
+    height: auto;
+    padding: 24px 16px 120px;
+    text-align: center;
+}
+
+.logo img{
+    max-width: min(420px, 80vw);
+    height: auto;
+}
+
+.start{
+    width: min(341px, 100%);
+    min-height: 56px;
+    height: auto;
+}
+
+.hero{
+    position: fixed;
+    inset: auto 0 0 0;
+    height: 100vh;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.hero img{
+    display: block;
+    height: auto;
+}
+
+@media (max-width: 1199px){
+    .hero_one img,
+    .hero_two img{
+        width: 30vw;
+    }
+    .hero_one{ left: 2vw; bottom: -6vw; }
+    .hero_two{ right: 2vw; bottom: -4vw; }
+}
+
+@media (max-width: 767px){
+    .logo{
+        margin-left: 0;
+    }
+    .hero{
+        opacity: .12;
+    }
+    .hero_one img,
+    .hero_two img{
+        width: 55vw;
+    }
+    .version{
+        right: 16px;
+        font-size: 13px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce){
+    *{ transition: none !important; animation: none !important; }
+}
+
+.version{
+    z-index: 5;
+    padding: 2px 6px;
+    background: #fff;
+    border-radius: 3px;
+}
+
+/* Дизайн-система v0.2 */
+.start{
+    border-radius: 6px;
+    transition: transform .15s, box-shadow .15s;
+}
+.start:hover{
+    color: #f8f8f8;
+    background: #212121;
+    transform: translate(-3px, -3px);
+    box-shadow: 5px 5px 0 #212121, 5px 5px 0 2px #f8f8f8;
+}
+.start:active{
+    transform: none;
+    box-shadow: none;
+}
